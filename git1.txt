@@ -1,0 +1,59 @@
+function TgtVeh = fcn(ExistTrafficLight, Priority, objclass,ObjFlagstate,...
+    objx,objy,objvx,objtheta,objax,objomega,objwid,ObjTurnLight,objvx_r,objvy_r)
+%#codegen
+% 输出固定 5x8
+TgtVeh = zeros(5,8);
+
+% 预测下一时刻并判断是否逼近
+objx_next = objx + objvx_r;
+objy_next = objy + objvy_r;
+dis_now   = sqrt(objx.^2 + objy.^2);
+dis_next  = sqrt(objx_next.^2 + objy_next.^2);
+isApproaching = dis_now > dis_next + 0.5;
+
+% 计算候选集合 pos（长度可变，但不影响输出大小）
+if (Priority==1) || (ExistTrafficLight==1)
+    % 对向直行
+    Effective_area = (objx > 0) & (objx < 20) & (objy < -1 ) & (objy > -20);
+    pos = find((objclass==1 | objclass==2) & Effective_area & ...
+               (ObjFlagstate==2 | ObjFlagstate== 1) & (ObjTurnLight==0) & isApproaching);
+elseif Priority==2
+    % 所有冲突车辆
+    Effective_area = (objx > 0) & (objx < 20) & ((objy < -1 & objy > -20) | (objy >1 & objy < 20));
+    pos = find((objclass==1 | objclass==2) & Effective_area & ...
+               (ObjFlagstate==0 |ObjFlagstate==2) & isApproaching);
+else
+    % 直行
+    Effective_area1 = (objx > 0) & (objx < 20) & ((objy < -1 & objy > -20) | (objy > 1 & objy < 20));
+    pos1 = (objclass==1 | objclass==2) & Effective_area1 & ...
+           (ObjFlagstate==0 | ObjFlagstate==2) & ...
+           (ObjTurnLight==0) & isApproaching;
+    % 右侧左转
+    Effective_area2 = (objx > 0) & (objx < 20) & (objy < -1) & (objy > -20);
+    pos2 = (objclass==1 | objclass==2) & Effective_area2 & ...
+           (ObjFlagstate==2) & ...
+           (ObjTurnLight==1) & isApproaching;
+    pos = find(pos1 | pos2);
+end
+
+if isempty(pos)
+    % 直接返回全零（固定 5x8），不会触发可变大小
+    return;
+end
+
+% 对候选按 dis_next 升序排序（固定地“最多取前5个”）
+[~, orderAll] = sort(dis_next(pos), 'ascend');
+
+K = 5;                          % 固定最多5辆
+takeN = min(K, numel(orderAll));% 实际可写入的数量（<=5）
+
+% 固定上界循环，内部用条件保护写入，保证输出尺寸恒定
+for i = 1:K
+    if i <= takeN
+        idx = pos(orderAll(i));
+        TgtVeh(i,:) = [1, objx(idx), objy(idx), objvx(idx), ...
+                        objtheta(idx), objax(idx), objomega(idx), objwid(idx)];
+    else
+        % 其余行保持初始化的 0
+    end
+end
